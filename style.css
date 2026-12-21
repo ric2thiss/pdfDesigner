@@ -827,3 +827,172 @@ article textarea {
     margin-left: auto;
   }
 }
+.polygons {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.polygons button {
+  padding: 10px 4px;
+  height: 54px;
+}
+.maker {
+  width: 100%;
+  aspect-ratio: 1;
+  background-color: #fff;
+  background-image:
+    linear-gradient(#ddd 1px, transparent 1px),
+    linear-gradient(90deg, #ddd 1px, transparent 1px);
+  background-size: 5% 5%;
+  box-shadow: 0 0 0 1px #bbb;
+  cursor: crosshair;
+  touch-action: none;
+  overflow: visible;
+  flex: none;
+}
+.dimensions label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.dimensions input,
+.dimensions select {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #ddd;
+  padding: 9px;
+  border-radius: 6px;
+}
+.dimensions label:last-child {
+  min-width: 70px;
+}
+.modes {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  background: #f1f1f4;
+  border-radius: 10px;
+}
+.modes button {
+  flex: 1;
+  padding: 6px;
+  font-size: 12px;
+  gap: 5px;
+}
+@media (max-width: 1100px) {
+  .paperLabel {
+    display: none;
+  }
+}
+.app.dark {
+  color: #edeef2;
+  background: #202125;
+  color-scheme: dark;
+}
+.dark :is(header, aside, nav, .bar, footer, article, .popup, .printBar) {
+  background: #212227;
+  color: #edeef2;
+}
+.dark :is(.workspace, .printPreview) {
+  background: #131417;
+}
+.dark
+  :is(
+    header,
+    aside,
+    nav,
+    footer,
+    .border,
+    .size,
+    .bar select,
+    .layer,
+    .add,
+    .add button,
+    footer b,
+    .popup,
+    article input,
+    article select,
+    article textarea,
+    section input
+  ) {
+  border-color: #42434a;
+}
+.dark
+  :is(
+    .grid button,
+    .card,
+    .modes,
+    small,
+    input:not([type="color"]),
+    select,
+    textarea,
+    article select,
+    article textarea
+  ) {
+  background: #313239;
+  color: #ededef;
+}
+.dark
+  :is(nav button:not(.active), h3 button, .dots, .thumb span, p, .title svg) {
+  color: #bdbec8;
+}
+.dark
+  :is(
+    button:not(.primary, .active, .swatch, .mini):hover,
+    .editorLink:hover,
+    .layer.current
+  ) {
+  background: #404149;
+  color: #fff;
+}
+.dark :is(header em, .bar em, footer em) {
+  background: #4c4d53;
+}
+.dark .switch:not(.on) {
+  background: #54555c;
+}
+.dark .switch.on i {
+  background: var(--contrast);
+}
+.dark .mini {
+  box-shadow: 0 0 0 1px #484950;
+}
+.dark .sheet,
+.dark .mini,
+.dark .maker {
+  color-scheme: light;
+  color: #171717;
+}
+.dark .sheet {
+  --accent: #38383e;
+}
+.dark .stage,
+.dark .thumbs,
+.dark section {
+  scrollbar-color: #505158 transparent;
+}
+.dark .printPages {
+  color-scheme: light;
+}
+.layer.current {
+  background: #eee;
+}
+header .title {
+  position: static;
+  transform: none;
+  margin: auto;
+  min-width: 0;
+}
+header .right {
+  margin-left: 0;
+  flex: none;
+}
+@media (max-width: 650px) {
+  header .right {
+    margin-left: auto;
+  }
+}
+@media (max-width: 940px) {
+  header .right .border {
+    display: none;
+  }
+}

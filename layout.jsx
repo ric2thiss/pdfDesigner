@@ -44,9 +44,25 @@ export function paperPage(page, [pt, height]) {
   return { ...page, h, pt, items };
 }
 export function Paper({ apply, p, creating = false }) {
-  const [key, choose] = useState("A4"),
-    [wide, flip] = useState(false);
-  const [w, h] = papers[key];
+  const current = creating
+    ? [595.28, 841.89]
+    : [p.pt || 595.28, ((p.pt || 595.28) * p.h) / p.w];
+  const sorted = [...current].sort((a, b) => a - b);
+  const [key, choose] = useState(
+    () =>
+      Object.keys(papers).find((k) =>
+        papers[k].every((v, i) => Math.abs(v - sorted[i]) < 1),
+      ) || "Custom",
+  );
+  const [wide, flip] = useState(current[0] > current[1]);
+  const [unit, units] = useState("in");
+  const factors = { in: 72, mm: 72 / 25.4, cm: 72 / 2.54 };
+  const [dims, setDims] = useState(() =>
+    sorted.map((v) => +(v / 72).toFixed(3)),
+  );
+  const [w, h] = papers[key] || dims.map((v) => v * factors[unit]);
+  const invalid =
+    Math.min(w, h) < 72 || Math.max(w, h) > 2592 || Math.max(w / h, h / w) > 5;
   return (
     <>
       {!creating && (
@@ -63,14 +79,66 @@ export function Paper({ apply, p, creating = false }) {
         {Object.keys(papers).map((k) => (
           <option key={k}>{k}</option>
         ))}
+        <option value="Custom">Custom</option>
       </select>
+      {key === "Custom" && (
+        <>
+          <div className="row dimensions">
+            {["Width", "Height"].map((label, i) => {
+              const j = wide ? 1 - i : i;
+              return (
+                <label key={label}>
+                  {label}
+                  <input
+                    type="number"
+                    aria-label={label}
+                    value={dims[j]}
+                    step="any"
+                    min="0"
+                    onChange={(e) =>
+                      setDims(
+                        dims.map((v, k) => (k === j ? e.target.value : v)),
+                      )
+                    }
+                  />
+                </label>
+              );
+            })}
+            <label>
+              Unit
+              <select
+                value={unit}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setDims(
+                    dims.map(
+                      (v) => +((v * factors[unit]) / factors[next]).toFixed(3),
+                    ),
+                  );
+                  units(next);
+                }}
+              >
+                {Object.keys(factors).map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {invalid && (
+            <p>
+              Each side must be 1–36 inches and the longest side at most five
+              times the shortest.
+            </p>
+          )}
+        </>
+      )}
       <label>
         <input
           type="checkbox"
           checked={wide}
           onChange={(e) => flip(e.target.checked)}
         />{" "}
-        Landscape
+        {key === "Custom" ? "Swap width and height" : "Landscape"}
       </label>
       <p>
         {((wide ? h : w) / 72).toFixed(2)} × {((wide ? w : h) / 72).toFixed(2)}{" "}
@@ -78,6 +146,7 @@ export function Paper({ apply, p, creating = false }) {
       </p>
       <button
         className="primary"
+        disabled={invalid}
         onClick={() => apply(wide ? [h, w] : [w, h], false)}
       >
         {creating ? "Create document" : "This page only"}
@@ -85,6 +154,7 @@ export function Paper({ apply, p, creating = false }) {
       {!creating && (
         <button
           className="border"
+          disabled={invalid}
           onClick={() => apply(wide ? [h, w] : [w, h], true)}
         >
           All pages

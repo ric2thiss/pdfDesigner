@@ -28,3 +28,9 @@ Local assets include English data from Tesseract.js, Inter from Fontsource, the 
 ## Print and resume editing
 
 Choose File → New document to set the paper size and orientation. Layout → Paper size changes existing pages. Use Ctrl + scroll over the workspace to zoom. Ctrl + S downloads a local .folio file. Open PDF / .folio restores the layers for further editing. Ctrl + P generates the PDF and previews every page before printing. Templates → Use this template can keep the current content, replace it, or create another page.
+
+## Elements and appearance
+
+Select an object, use Ctrl/Cmd+C (or X to cut), select the destination page, click a blank location and press Ctrl/Cmd+V. The toolbar also offers Copy and Paste. The element clipboard is local to the open editor tab. When editing text, the browser handles text selection and copying normally.
+
+Elements → Custom shape creates a polygon by clicking corners in order. Drag corners to refine the outline, or undo the last point. Choose a paper preset or Custom in the Paper size dialog for dimensions in inches, millimeters or centimeters. Settings → Appearance switches between Light, Dark and Default (follow device).

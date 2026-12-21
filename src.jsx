@@ -1,3 +1,4 @@
+import { Polygon, ShapeMaker, ShapePicker } from "./shapes";
 import PrintPreview from "./print";
 import { writePage } from "./export";
 import { recognize, cutout } from "./vision";
@@ -48,6 +49,7 @@ function B({ icon: Icon, label, children, active, ...props }) {
 }
 function Art({ o, edit, commit, finish }) {
   const { kind, color, weight = 3, w, h } = o;
+  if (kind === "polygon") return <Polygon {...o} />;
   if (kind === "image")
     return (
       <img
@@ -251,6 +253,22 @@ const cached = (key, d) => {
   }
 };
 function App() {
+  const [clipboard, copyTo] = state(null),
+    destination = useRef(null);
+  const [appearance, setAppearance] = state(() =>
+    cached("appearance", "Default"),
+  );
+  const [systemDark, system] = state(
+    () => matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  useEffect(() => {
+    const m = matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => system(m.matches);
+    m.addEventListener("change", sync);
+    return () => m.removeEventListener("change", sync);
+  }, []);
+  const dark =
+    appearance === "Dark" || (appearance === "Default" && systemDark);
   const [template, chooseTemplate] = state(null);
   const action = useRef();
   action.current = { project, print: () => exportPdf("print") };
@@ -368,6 +386,7 @@ function App() {
     more(-1);
   }
   function go(i) {
+    destination.current = null;
     if (window.innerWidth <= 760) panel("");
     clear();
     index(i);
@@ -416,6 +435,58 @@ function App() {
       });
       clear();
     }
+  }
+  function copyElement(cut = false) {
+    if (!o) return;
+    copyTo({ element: structuredClone(o), source: idx });
+    destination.current = null;
+    if (cut) remove();
+    tell(
+      (cut ? "Cut" : "Copied") + " · Choose a page and click where to paste",
+    );
+  }
+  function place(a, at) {
+    const factor = Math.min(1, p.w / a.w, p.h / a.h);
+    const w = a.w * factor,
+      h = a.h * factor;
+    const bounds = sheet.current.getBoundingClientRect(),
+      view = stage.current.getBoundingClientRect();
+    const center = [
+      (Math.max(view.left, bounds.left) +
+        Math.min(view.right, bounds.right) -
+        2 * bounds.left) /
+        (2 * z),
+      (Math.max(view.top, bounds.top) +
+        Math.min(view.bottom, bounds.bottom) -
+        2 * bounds.top) /
+        (2 * z),
+    ];
+    const [cx, cy] = at || center;
+    const x = Math.min(p.w - w, Math.max(0, cx - w / 2)),
+      y = Math.min(p.h - h, Math.max(0, cy - h / 2));
+    add({
+      ...a,
+      id: uid(),
+      original: null,
+      x,
+      y,
+      w,
+      h,
+      size: a.size * factor || undefined,
+      weight: a.weight * factor || undefined,
+    });
+    modal("");
+  }
+  function pasteElement() {
+    if (!clipboard) return;
+    const a = clipboard.element;
+    const at =
+      destination.current ||
+      (clipboard.source === idx && o
+        ? [o.x + o.w / 2 + 16, o.y + o.h / 2 + 16]
+        : null);
+    place({ ...a, band: false, pattern: undefined }, at);
+    destination.current = null;
   }
   function duplicate() {
     if (o) add({ ...o, id: uid(), original: null, x: o.x + 15, y: o.y + 15 });
@@ -502,6 +573,16 @@ function App() {
         return;
       let k = e.key.toLowerCase();
       if (e.ctrlKey || e.metaKey) {
+        if ((k === "c" || k === "x") && o) {
+          e.preventDefault();
+          copyElement(k === "x");
+          return;
+        }
+        if (k === "v" && clipboard) {
+          e.preventDefault();
+          pasteElement();
+          return;
+        }
         if (["+", "=", "-", "0"].includes(k)) {
           e.preventDefault();
           if (k === "0") scale(null);
@@ -772,6 +853,12 @@ function App() {
   function down(e) {
     more(-1);
     if (mode === "Select") {
+      destination.current =
+        clipboard &&
+        sheet.current.contains(e.target) &&
+        !e.target.closest(".object")
+          ? point(e)
+          : null;
       if (!e.target.closest(".object")) {
         document.activeElement.blur();
         clear();
@@ -830,7 +917,8 @@ function App() {
   const objectTools = o && (
     <>
       <em />
-      <B icon={I.Copy} label="Duplicate" onClick={duplicate} />
+      <B icon={I.Copy} label="Copy element" onClick={() => copyElement()} />
+      <B icon={I.CopyPlus} label="Duplicate" onClick={duplicate} />
       <B icon={I.Trash2} label="Delete" onClick={remove} />
     </>
   );
@@ -869,16 +957,18 @@ function App() {
   }
   return (
     <div
-      className="app"
+      className={dark ? "app dark" : "app"}
       style={{
-        "--accent": theme,
+        "--accent": dark && theme === "#181818" ? "#f1f1f3" : theme,
         "--contrast":
-          parseInt(theme.slice(1, 3), 16) * 0.3 +
-            parseInt(theme.slice(3, 5), 16) * 0.59 +
-            parseInt(theme.slice(5), 16) * 0.11 >
-          155
-            ? "#111"
-            : "white",
+          dark && theme === "#181818"
+            ? "#131416"
+            : parseInt(theme.slice(1, 3), 16) * 0.3 +
+                  parseInt(theme.slice(3, 5), 16) * 0.59 +
+                  parseInt(theme.slice(5), 16) * 0.11 >
+                155
+              ? "#111"
+              : "white",
       }}
       onClick={(e) => {
         if (!e.target.closest(".dots,.popup")) more(-1);
@@ -1250,7 +1340,13 @@ function App() {
                 )}
                 {tab === "Elements" && (
                   <>
-                    <div className="grid">
+                    <div className="row">Fill color{swatch(color, ink)}</div>
+                    <ShapePicker
+                      place={place}
+                      color={color}
+                      custom={() => modal("Custom shape")}
+                    />
+                    <div className="grid polygons">
                       {[
                         "Rectangle",
                         "Circle",
@@ -1263,7 +1359,7 @@ function App() {
                           key={s}
                           label={s}
                           onClick={() =>
-                            add(
+                            place(
                               item(
                                 [
                                   "rect",
@@ -1296,7 +1392,14 @@ function App() {
                         </B>
                       ))}
                     </div>
-                    <div className="row">Fill color{swatch(color, ink)}</div>
+                    {o?.kind === "polygon" && (
+                      <button
+                        className="border"
+                        onClick={() => patch({ outline: !o.outline })}
+                      >
+                        {o.outline ? "Fill shape" : "Outline only"}
+                      </button>
+                    )}
                   </>
                 )}
                 {tab === "Images" && (
@@ -1436,12 +1539,11 @@ function App() {
                   <>
                     {[...p.items].reverse().map((a, i) => (
                       <button
-                        className="layer"
+                        className={id === a.id ? "layer current" : "layer"}
                         key={a.id}
                         onClick={() => select(a.id)}
-                        style={{ background: id === a.id ? "#eee" : "" }}
                       >
-                        {a.text || a.kind}
+                        {a.text || a.name || a.kind}
                       </button>
                     ))}
                     {o && (
@@ -1608,6 +1710,13 @@ function App() {
               </>
             )}
             {objectTools}
+            {clipboard && (
+              <B
+                icon={I.ClipboardPaste}
+                label="Paste element"
+                onClick={pasteElement}
+              />
+            )}
           </div>
           <div
             ref={stage}
@@ -1743,7 +1852,9 @@ function App() {
                 icon={I.Scaling}
                 label="Paper size"
                 onClick={() => modal("Paper size")}
-              />
+              >
+                <span className="paperLabel">Paper size</span>
+              </B>
               <B
                 icon={I.Keyboard}
                 label="Shortcuts"
@@ -1923,6 +2034,8 @@ function App() {
                   ["Reset zoom", "Ctrl 0"],
                   ["Grid", "Ctrl G"],
                   ["Save project", "Ctrl S"],
+                  ["Copy / cut element", "Ctrl C / X"],
+                  ["Paste element", "Ctrl V"],
                   ["Duplicate", "Ctrl D"],
                   ["Undo / redo", "Ctrl Z / Y"],
                   ["Move by 10", "Shift + arrows"],
@@ -2034,8 +2147,32 @@ function App() {
                 <button className="primary">Save template</button>
               </form>
             )}
+            {dialog === "Custom shape" && (
+              <ShapeMaker place={place} color={color} />
+            )}
             {dialog === "Settings" && (
               <>
+                <strong>Appearance</strong>
+                <div className="modes">
+                  {["Default", "Light", "Dark"].map((v, i) => (
+                    <B
+                      key={v}
+                      active={appearance === v}
+                      label={v}
+                      icon={[I.Monitor, I.Sun, I.Moon][i]}
+                      onClick={() => {
+                        setAppearance(v);
+                        remember("appearance", v);
+                      }}
+                    >
+                      {v}
+                    </B>
+                  ))}
+                </div>
+                <p>
+                  Default follows your device. Appearance changes the editor
+                  only.
+                </p>
                 <div className="row">
                   Theme color{" "}
                   {swatch(theme, (v) => {
