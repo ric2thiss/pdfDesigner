@@ -735,3 +735,95 @@ article textarea {
     max-width: 20%;
   }
 }
+.printPreview {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: #e9eaed;
+  display: flex;
+  flex-direction: column;
+}
+.printBar {
+  background: white;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 3%;
+}
+.printBar span {
+  margin-right: auto;
+}
+@media screen {
+  .printPages {
+    overflow: auto;
+    padding: 24px;
+  }
+  .printPages canvas {
+    display: block;
+    width: min(100%, 790px);
+    height: auto;
+    margin: 0 auto 24px;
+    box-shadow: 0 2px 8px #0002;
+  }
+}
+@media print {
+  body:has(.printPreview),
+  body:has(.printPreview) .app {
+    overflow: visible;
+    height: auto;
+    margin: 0;
+  }
+  .app:has(.printPreview) > :not(.printPreview),
+  .printBar {
+    display: none !important;
+  }
+  .printPreview,
+  .printPages {
+    position: static;
+    display: block;
+    overflow: visible;
+    background: white;
+    height: auto;
+    padding: 0;
+  }
+  .printPages canvas {
+    display: block;
+    break-inside: avoid;
+    break-after: page;
+  }
+  .printPages canvas:last-child {
+    break-after: auto;
+  }
+}
+@media (max-width: 1360px) {
+  .editorLink span {
+    display: none;
+  }
+  .right {
+    gap: 3px;
+  }
+}
+@media (max-width: 1230px) {
+  .title {
+    position: static;
+    transform: none;
+    margin: auto;
+    min-width: 0;
+  }
+  .right {
+    margin-left: 0;
+  }
+}
+@media (max-width: 650px) {
+  header .right .editorLink,
+  header .right button[aria-label="Email PDF"] {
+    display: none;
+  }
+  header .title {
+    display: none;
+  }
+  header .right {
+    margin-left: auto;
+  }
+}

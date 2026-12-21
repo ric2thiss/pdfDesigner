@@ -1,3 +1,4 @@
+import PrintPreview from "./print";
 import { writePage } from "./export";
 import { recognize, cutout } from "./vision";
 import { Writer, Paper, Stationery, bands, paperPage, measure } from "./layout";
@@ -250,6 +251,10 @@ const cached = (key, d) => {
   }
 };
 function App() {
+  const [template, chooseTemplate] = state(null);
+  const action = useRef();
+  action.current = { project, print: () => exportPdf("print") };
+
   const [grid, showGrid] = state(false),
     [guide, guiding] = state(null),
     [rows, saveRows] = state(() => cached("rows", [])),
@@ -468,6 +473,18 @@ function App() {
   }
   useEffect(() => {
     const key = (e) => {
+      if (
+        !dialog &&
+        !busy &&
+        (e.ctrlKey || e.metaKey) &&
+        ["p", "s"].includes(e.key.toLowerCase())
+      ) {
+        e.preventDefault();
+        if (edit) flushSync(() => document.activeElement.blur());
+        if (e.key.toLowerCase() === "s") action.current.project();
+        else action.current.print();
+        return;
+      }
       if (e.key === "Escape") {
         document.activeElement.blur();
         modal("");
@@ -517,9 +534,45 @@ function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
+  useEffect(() => {
+    const el = stage.current;
+    const wheel = (e) => {
+      if (dialog || busy || !(e.ctrlKey || e.metaKey) || !e.deltaY) return;
+      e.preventDefault();
+      const before = sheet.current.getBoundingClientRect();
+      const fx = (e.clientX - before.left) / before.width,
+        fy = (e.clientY - before.top) / before.height;
+      flushSync(() => zoomBy(e.deltaY < 0 ? 0.1 : -0.1));
+      const after = sheet.current.getBoundingClientRect();
+      el.scrollBy(
+        after.left + fx * after.width - e.clientX,
+        after.top + fy * after.height - e.clientY,
+      );
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [z, dialog, busy]);
+  function useTemplate(keep) {
+    const size = p.pt || 595.28;
+    const page = paperPage(template.page, [size, (size * p.h) / p.w]);
+    const items = page.items.map((a) => ({ ...a, id: uid() }));
+    if (keep) items.push(...p.items);
+    const pages = [...doc.pages];
+    pages[idx] = {
+      ...page,
+      items,
+      ...(keep && p.src ? { src: p.src, scan: p.scan, masks: p.masks } : {}),
+    };
+    change({ ...doc, pages: renumber(pages) });
+    clear();
+    modal("");
+    panel("Pages");
+  }
   function project() {
     save(
-      new Blob([JSON.stringify(doc)], { type: "application/json" }),
+      new Blob([JSON.stringify({ ...doc, formatVersion: 1 })], {
+        type: "application/json",
+      }),
       doc.name + ".folio",
     );
     modal("");
@@ -610,7 +663,10 @@ function App() {
       const file = new File([await out.save()], doc.name + ".pdf", {
         type: "application/pdf",
       });
-      if (sharing === true) {
+      if (sharing === "print") {
+        attach(file);
+        modal("Print preview");
+      } else if (sharing === true) {
         attach(file);
         modal("Email PDF");
       } else save(file, file.name);
@@ -888,6 +944,12 @@ function App() {
             <I.ExternalLink size={16} />
             <span>PDF Editor</span>
           </a>
+          <B icon={I.Save} label="Save .folio" onClick={project} />
+          <B
+            icon={I.Printer}
+            label="Print PDF"
+            onClick={() => exportPdf("print")}
+          />
           <B icon={I.Mail} label="Email PDF" onClick={() => exportPdf(true)} />
           <B
             label="Settings"
@@ -897,7 +959,7 @@ function App() {
           <em />
           <button className="border" onClick={() => input.current.click()}>
             <I.Upload size={16} />
-            Import PDF
+            Open PDF / .folio
           </button>
           <button className="primary" onClick={exportPdf}>
             <I.Download size={16} />
@@ -1051,8 +1113,8 @@ function App() {
                       Add blank A4 page
                     </button>
                     <p>
-                      Click a template to add a page. Star it to use it by
-                      default.
+                      Click a preview to add a new page, or apply it to this
+                      page. Star a template to make it the default.
                     </p>
                     {[
                       ...templates,
@@ -1066,6 +1128,15 @@ function App() {
                       <div className="card" key={t.id}>
                         <button className="mini" onClick={() => insert(t.page)}>
                           <Flat p={t.page} width={120} />
+                        </button>
+                        <button
+                          className="border"
+                          onClick={() => {
+                            chooseTemplate(t);
+                            modal("Use this template");
+                          }}
+                        >
+                          Use this template
                         </button>
                         <div className="row">
                           {t.name}
@@ -1711,7 +1782,14 @@ function App() {
           </footer>
         </div>
       </main>
-      {(dialog || busy) && (
+      {dialog === "Print preview" && email && (
+        <PrintPreview
+          file={email}
+          close={() => modal("")}
+          download={() => save(email, email.name)}
+        />
+      )}
+      {((dialog && dialog !== "Print preview") || busy) && (
         <div
           className="shade"
           onMouseDown={(e) => {
@@ -1727,15 +1805,7 @@ function App() {
             </h3>
             {!busy && dialog === "File" && (
               <>
-                <B
-                  icon={I.FilePlus2}
-                  onClick={() => {
-                    change({ name: "Untitled document", pages: [blank()] }, 0);
-                    go(0);
-                    modal("");
-                    panel("Pages");
-                  }}
-                >
+                <B icon={I.FilePlus2} onClick={() => modal("New document")}>
                   New document
                 </B>
                 <B icon={I.FolderOpen} onClick={() => input.current.click()}>
@@ -1752,6 +1822,9 @@ function App() {
                   onClick={() => modal("Save template")}
                 >
                   Save page as template
+                </B>
+                <B icon={I.Printer} onClick={() => exportPdf("print")}>
+                  Print PDF
                 </B>
                 <B icon={I.Download} onClick={exportPdf}>
                   Export PDF
@@ -1772,6 +1845,51 @@ function App() {
                   panel("Pages");
                 }}
               />
+            )}
+            {dialog === "New document" && (
+              <Paper
+                creating
+                p={p}
+                apply={(size) => {
+                  change(
+                    {
+                      name: "Untitled document",
+                      pages: [paperPage(blank(), size)],
+                    },
+                    0,
+                  );
+                  go(0);
+                  modal("");
+                  scale(null);
+                  panel("Pages");
+                }}
+              />
+            )}
+            {dialog === "Use this template" && template && (
+              <>
+                <p>
+                  Apply {template.name} to page {idx + 1}. The paper size stays
+                  the same. You can undo either choice.
+                </p>
+                <button className="primary" onClick={() => useTemplate(true)}>
+                  Keep current content
+                </button>
+                <p>
+                  Places the template behind your text and images. Move any
+                  overlapping elements after applying.
+                </p>
+                <button className="border" onClick={() => useTemplate(false)}>
+                  Replace page content
+                </button>
+                <button
+                  onClick={() => {
+                    insert(template.page);
+                    modal("");
+                  }}
+                >
+                  Add as new page
+                </button>
+              </>
             )}
             {dialog === "Paper size" && (
               <Paper
@@ -1800,6 +1918,8 @@ function App() {
               <>
                 {[
                   ["Zoom in / out", "Ctrl + / −"],
+                  ["Zoom at cursor", "Ctrl + scroll"],
+                  ["Print PDF", "Ctrl P"],
                   ["Reset zoom", "Ctrl 0"],
                   ["Grid", "Ctrl G"],
                   ["Save project", "Ctrl S"],

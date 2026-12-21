@@ -43,16 +43,18 @@ export function paperPage(page, [pt, height]) {
   }
   return { ...page, h, pt, items };
 }
-export function Paper({ apply, p }) {
+export function Paper({ apply, p, creating = false }) {
   const [key, choose] = useState("A4"),
     [wide, flip] = useState(false);
   const [w, h] = papers[key];
   return (
     <>
-      <p>
-        Current page · {((p.pt || 595.28) / 72).toFixed(2)} ×{" "}
-        {(((p.pt || 595.28) * p.h) / p.w / 72).toFixed(2)} in
-      </p>
+      {!creating && (
+        <p>
+          Current page · {((p.pt || 595.28) / 72).toFixed(2)} ×{" "}
+          {(((p.pt || 595.28) * p.h) / p.w / 72).toFixed(2)} in
+        </p>
+      )}
       <select
         aria-label="Paper format"
         value={key}
@@ -72,20 +74,22 @@ export function Paper({ apply, p }) {
       </label>
       <p>
         {((wide ? h : w) / 72).toFixed(2)} × {((wide ? w : h) / 72).toFixed(2)}{" "}
-        in · Content is scaled to fit.
+        in {!creating && "· Content is scaled to fit."}
       </p>
       <button
         className="primary"
         onClick={() => apply(wide ? [h, w] : [w, h], false)}
       >
-        This page only
+        {creating ? "Create document" : "This page only"}
       </button>
-      <button
-        className="border"
-        onClick={() => apply(wide ? [h, w] : [w, h], true)}
-      >
-        All pages
-      </button>
+      {!creating && (
+        <button
+          className="border"
+          onClick={() => apply(wide ? [h, w] : [w, h], true)}
+        >
+          All pages
+        </button>
+      )}
     </>
   );
 }
@@ -297,16 +301,14 @@ export function Writer({ doc, apply }) {
         );
         const h = step * group.length;
         if (group.join("").trim())
-          pages
-            .at(-1)
-            .items.push(
-              txt(group.join(" "), y, size, 64, width, {
-                h,
-                font,
-                flow: true,
-                leading: 1.45,
-              }),
-            );
+          pages.at(-1).items.push(
+            txt(group.join(" "), y, size, 64, width, {
+              h,
+              font,
+              flow: true,
+              leading: 1.45,
+            }),
+          );
         y += h;
       }
       y += step * 0.35;

@@ -24,3 +24,7 @@ A local-first React and Vite document editor. Requires Node.js 22.16+ and a curr
 Documents stay in browser memory until downloaded or explicitly shared. Saved templates (including their contents) and preferences use local browser storage. The app loads workers, fonts and models from its own origin. It does not submit documents to a server.
 
 Local assets include English data from Tesseract.js, Inter from Fontsource, the [U²-Net small model distributed by rembg](https://github.com/danielgatis/rembg/releases/tag/v0.0.0), and a [sample architecture photograph](https://images.unsplash.com/photo-1487958449943-2429e8be8625).
+
+## Print and resume editing
+
+Choose File → New document to set the paper size and orientation. Layout → Paper size changes existing pages. Use Ctrl + scroll over the workspace to zoom. Ctrl + S downloads a local .folio file. Open PDF / .folio restores the layers for further editing. Ctrl + P generates the PDF and previews every page before printing. Templates → Use this template can keep the current content, replace it, or create another page.
