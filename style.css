@@ -558,7 +558,6 @@ form input:not([type]) {
   }
 }
 @media (max-width: 760px) {
-  .right .border,
   .title svg,
   header em,
   .brand svg,
@@ -681,9 +680,6 @@ article > button.border {
   }
 }
 @media (max-width: 830px) {
-  .right .border {
-    display: none;
-  }
   footer {
     overflow: auto;
   }
@@ -991,8 +987,37 @@ header .right {
     margin-left: auto;
   }
 }
-@media (max-width: 940px) {
+@media (max-width: 520px) {
+  header {
+    height: 98px;
+    display: grid;
+    grid-template-columns: 1fr auto repeat(5, minmax(34px, 1fr));
+    grid-template-rows: 42px 40px;
+    gap: 4px;
+    padding: 4px 8px 8px;
+  }
+  header .right {
+    display: contents;
+  }
+  header button {
+    min-height: 40px;
+  }
   header .right .border {
-    display: none;
+    grid-column: 1 / 5;
+  }
+  header .right .primary {
+    grid-column: 5 / -1;
+    width: auto;
+    font-size: 12px;
+    gap: 5px;
+  }
+  header .right .border {
+    font-size: 12px;
+  }
+  main {
+    height: calc(100dvh - 98px);
+  }
+  aside {
+    top: 98px;
   }
 }

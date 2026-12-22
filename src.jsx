@@ -683,7 +683,7 @@ function App() {
       change(d, 0);
       go(0);
       scale(null);
-      panel("Pages");
+      panel(window.innerWidth <= 760 ? "" : "Pages");
       modal("");
       if (d.pages.some((page) => page.scan)) modal("Scan to text");
       else tell("Double-click a text block to edit it.");
@@ -977,7 +977,11 @@ function App() {
       <input
         hidden
         type="file"
-        accept=".folio,.pdf"
+        accept={
+          window.matchMedia("(pointer: coarse)").matches
+            ? undefined
+            : ".folio,.pdf,application/pdf"
+        }
         ref={input}
         onChange={load}
       />
