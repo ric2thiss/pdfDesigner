@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Local-first PDF page designer",
   "scripts": {
-    "test": "node check.cjs && node advanced.cjs && node workflow.cjs && node elements.cjs && node mobile.cjs",
+    "test": "node check.cjs && node advanced.cjs && node workflow.cjs && node elements.cjs && node mobile.cjs && node groups.cjs",
     "dev": "vite",
     "build": "vite build",
     "start": "vite",

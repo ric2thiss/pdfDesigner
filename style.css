@@ -1021,3 +1021,89 @@ header .right {
     top: 98px;
   }
 }
+.frame {
+  position: relative;
+}
+.continuous .frame {
+  margin: 14px auto 54px;
+}
+.pageCaption {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.Select .object [data-element] {
+  cursor: move;
+  touch-action: none;
+}
+.Select .object [contenteditable="plaintext-only"] {
+  cursor: text;
+}
+.Select.additive .sheet {
+  touch-action: none;
+  cursor: crosshair;
+}
+.selectionBounds,
+.marquee {
+  pointer-events: none;
+  z-index: 6;
+  outline: 1.5px solid #3974e9;
+}
+.selectionBounds {
+  outline-offset: 4px;
+}
+.marquee {
+  background: rgba(60, 127, 235, 0.14);
+}
+.Select .selected.object {
+  outline: 1.6px solid #3974e9;
+}
+.Select .sheet:has(.selectionBounds) .selected.object:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(60, 127, 235, 0.08);
+}
+.count,
+footer button {
+  white-space: nowrap;
+}
+.count {
+  padding: 0 8px;
+  font-size: 12px;
+}
+footer {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+footer > div {
+  flex: none;
+}
+@media (max-width: 600px) {
+  footer {
+    padding: 0 4px;
+  }
+  footer button {
+    font-size: 11px;
+    padding: 5px;
+    gap: 4px;
+  }
+  .bar:has(.count) .count {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .Select:not(.additive) .object:not(.selected) [data-element] {
+    touch-action: pan-x pan-y;
+  }
+}
+@media (max-width: 400px) {
+  footer button[aria-label="Show all pages"] svg,
+  footer button[aria-label="Single page"] svg {
+    display: none;
+  }
+}

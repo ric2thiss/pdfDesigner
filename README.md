@@ -34,3 +34,9 @@ Choose File → New document to set the paper size and orientation. Layout → P
 Select an object, use Ctrl/Cmd+C (or X to cut), select the destination page, click a blank location and press Ctrl/Cmd+V. The toolbar also offers Copy and Paste. The element clipboard is local to the open editor tab. When editing text, the browser handles text selection and copying normally.
 
 Elements → Custom shape creates a polygon by clicking corners in order. Drag corners to refine the outline, or undo the last point. Choose a paper preset or Custom in the Paper size dialog for dimensions in inches, millimeters or centimeters. Settings → Appearance switches between Light, Dark and Default (follow device).
+
+## Multi-select and page views
+
+Drag from blank paper across objects to select them. Shift-click to add or remove objects, or turn on Multi-select and tap individual objects. Drag a highlighted element to move the selection. Use Group to keep the objects together or Ungroup to edit them separately. Ctrl/Cmd+C and Ctrl/Cmd+V copy the selection between pages. Ctrl/Cmd+G groups a selection or toggles the grid when fewer than two items are selected. Ctrl/Cmd+Shift+G ungroups.
+
+Show all pages beside the page counter enables continuous scrolling. Single page restores the default view at the active page. Selections belong to one page and groups are preserved in editable .folio files.

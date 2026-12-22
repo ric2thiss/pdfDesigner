@@ -1,3 +1,10 @@
+import {
+  boundsOf,
+  members,
+  offsetWithin,
+  cloneItems,
+  pasteItems,
+} from "./selection";
 import { Polygon, ShapeMaker, ShapePicker } from "./shapes";
 import PrintPreview from "./print";
 import { writePage } from "./export";
@@ -225,6 +232,7 @@ function Flat({ p, width }) {
           .map((o) => (
             <div
               key={o.id}
+              data-element={o.id}
               style={{
                 ...box(o),
                 opacity: o.opacity,
@@ -238,6 +246,7 @@ function Flat({ p, width }) {
     </div>
   );
 }
+const InactivePage = React.memo(Flat);
 function save(blob, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -279,7 +288,11 @@ function App() {
     [email, attach] = state(null);
   const [doc, set] = state(sample),
     [idx, index] = state(0),
-    [id, select] = state(null),
+    [ids, choose] = state([]),
+    [allPages, continuous] = state(false),
+    [multiMode, toggleMulti] = state(false),
+    [marquee, highlight] = state(null),
+    [delta, translate] = state(null),
     [tab, panel] = state(() => (window.innerWidth <= 760 ? "" : "Pages")),
     [mode, tool] = state("Select"),
     [edit, editing] = state(null),
@@ -309,7 +322,18 @@ function App() {
     photo = useRef(),
     gesture = useRef(),
     timer = useRef();
+  const jump = useRef(false),
+    interaction = useRef(false);
+  const select = (id) => choose(id ? [id] : []);
   const p = doc.pages[idx],
+    selected = p.items.filter((a) => ids.includes(a.id)),
+    multi = selected.length > 1,
+    selectionBox = boundsOf(selected),
+    grouped =
+      multi &&
+      selected[0].group &&
+      selected.every((a) => a.group === selected[0].group),
+    id = selected.length === 1 ? selected[0].id : null,
     o = p.items.find((a) => a.id === id),
     z = zoom ?? Math.min(0.85, (area - 60) / p.w),
     isText = o?.kind === "text",
@@ -338,11 +362,80 @@ function App() {
     return () => r.disconnect();
   }, []);
   useEffect(() => {
-    stage.current.scrollTop = 0;
+    if (!allPages) stage.current.scrollTop = 0;
+    else if (jump.current) {
+      const el = stage.current,
+        frame = sheet.current.closest(".frame");
+      el.scrollTop +=
+        frame.getBoundingClientRect().top - el.getBoundingClientRect().top - 24;
+    }
+    jump.current = false;
     document
       .querySelector(".thumb.chosen")
       ?.scrollIntoView({ block: "nearest" });
-  }, [idx]);
+  }, [idx, allPages, doc.pages.length]);
+  function followScroll() {
+    if (!allPages || gesture.current || interaction.current || edit) return;
+    const el = stage.current,
+      view = el.getBoundingClientRect();
+    const mid = view.top + view.height * 0.45;
+    let best = Infinity,
+      candidate = idx;
+    for (const frame of el.querySelectorAll(".frame")) {
+      const r = frame.getBoundingClientRect();
+      const gap = Math.max(0, r.top - mid, mid - r.bottom);
+      if (gap < best) {
+        best = gap;
+        candidate = Number(frame.dataset.page);
+      }
+    }
+    if (
+      el.scrollTop + el.clientHeight >= el.scrollHeight - 1 &&
+      el.scrollHeight > el.clientHeight
+    )
+      candidate = doc.pages.length - 1;
+    if (candidate !== idx) {
+      clear();
+      destination.current = null;
+      index(candidate);
+    }
+  }
+  function pick(a, additive) {
+    const batch = members(p, [a.id]).map((b) => b.id);
+    const next = additive
+      ? ids.includes(a.id)
+        ? ids.filter((i) => !batch.includes(i))
+        : [...new Set([...ids, ...batch])]
+      : ids.includes(a.id)
+        ? ids
+        : batch;
+    choose(next);
+    return next;
+  }
+  function setGroup(unlink) {
+    toggleMulti(false);
+    const group = unlink ? undefined : uid();
+    update({
+      items: p.items.map((a) => (ids.includes(a.id) ? { ...a, group } : a)),
+    });
+  }
+  function moveItems(batch, dx, dy) {
+    const offset = offsetWithin(p, boundsOf(batch), dx, dy);
+    if (!offset.dx && !offset.dy) return;
+    const keys = new Set(batch.map((a) => a.id));
+    update({
+      items: p.items.map((a) =>
+        keys.has(a.id)
+          ? { ...a, x: a.x + offset.dx, y: a.y + offset.dy, original: null }
+          : a,
+      ),
+      masks: [
+        ...(p.masks || []),
+        ...batch.map((a) => a.original).filter(Boolean),
+      ],
+    });
+  }
+
   function change(d, i = idx) {
     history((h) => [...h.slice(-59), { doc, idx }]);
     future([]);
@@ -386,6 +479,12 @@ function App() {
     more(-1);
   }
   function go(i) {
+    jump.current = i !== idx;
+    if (i === idx && allPages)
+      stage.current.scrollTop +=
+        sheet.current.getBoundingClientRect().top -
+        stage.current.getBoundingClientRect().top -
+        24;
     destination.current = null;
     if (window.innerWidth <= 760) panel("");
     clear();
@@ -399,6 +498,7 @@ function App() {
     (forward ? history : future)((h) => [...h, { doc, idx }]);
     (forward ? future : history)(list.slice(0, -1));
     clear();
+    jump.current = idx !== last.idx;
     set(last.doc);
     index(last.idx);
   }
@@ -416,7 +516,10 @@ function App() {
         p.h - 100,
         Math.max(
           45,
-          (stage.current.scrollTop + stage.current.clientHeight * 0.38) / z,
+          (stage.current.getBoundingClientRect().top -
+            sheet.current.getBoundingClientRect().top +
+            stage.current.clientHeight * 0.38) /
+            z,
         ),
       ),
       size,
@@ -428,17 +531,19 @@ function App() {
     editing(a.id);
   }
   function remove() {
-    if (o) {
-      update({
-        items: p.items.filter((a) => a !== o),
-        masks: o.original ? [...(p.masks || []), o.original] : p.masks,
-      });
-      clear();
-    }
+    if (!selected.length) return;
+    update({
+      items: p.items.filter((a) => !ids.includes(a.id)),
+      masks: [
+        ...(p.masks || []),
+        ...selected.map((a) => a.original).filter(Boolean),
+      ],
+    });
+    clear();
   }
   function copyElement(cut = false) {
-    if (!o) return;
-    copyTo({ element: structuredClone(o), source: idx });
+    if (!selected.length) return;
+    copyTo({ items: structuredClone(selected), source: idx });
     destination.current = null;
     if (cut) remove();
     tell(
@@ -477,19 +582,34 @@ function App() {
     });
     modal("");
   }
-  function pasteElement() {
-    if (!clipboard) return;
-    const a = clipboard.element;
+  function pasteElement(duplicateHere = false) {
+    const items = duplicateHere ? selected : clipboard?.items;
+    if (!items?.length) return;
+    const r = boundsOf(selected),
+      b = sheet.current.getBoundingClientRect(),
+      v = stage.current.getBoundingClientRect();
     const at =
-      destination.current ||
-      (clipboard.source === idx && o
-        ? [o.x + o.w / 2 + 16, o.y + o.h / 2 + 16]
-        : null);
-    place({ ...a, band: false, pattern: undefined }, at);
+      (!duplicateHere && destination.current) ||
+      (r && (duplicateHere || clipboard.source === idx)
+        ? [r.x + r.w / 2 + 16, r.y + r.h / 2 + 16]
+        : [
+            (Math.max(v.left, b.left) +
+              Math.min(v.right, b.right) -
+              2 * b.left) /
+              (2 * z),
+            (Math.max(v.top, b.top) +
+              Math.min(v.bottom, b.bottom) -
+              2 * b.top) /
+              (2 * z),
+          ]);
+    const fresh = pasteItems(p, items, at);
+    update({ items: [...p.items, ...fresh] });
+    choose(fresh.map((a) => a.id));
+    tool("Select");
     destination.current = null;
   }
   function duplicate() {
-    if (o) add({ ...o, id: uid(), original: null, x: o.x + 15, y: o.y + 15 });
+    pasteElement(true);
   }
   function reorder(from, to) {
     const items = [...p.items];
@@ -518,7 +638,7 @@ function App() {
     const pages = [...doc.pages];
     pages.splice(after + 1, 0, {
       ...page,
-      items: page.items.map((a) => ({ ...a, id: uid() })),
+      items: cloneItems(page.items),
     });
     change({ ...doc, pages: renumber(pages) }, after + 1);
     go(after + 1);
@@ -557,6 +677,11 @@ function App() {
         return;
       }
       if (e.key === "Escape") {
+        gesture.current = null;
+        guiding(null);
+        highlight(null);
+        translate(null);
+        toggleMulti(false);
         document.activeElement.blur();
         modal("");
         clear();
@@ -573,7 +698,13 @@ function App() {
         return;
       let k = e.key.toLowerCase();
       if (e.ctrlKey || e.metaKey) {
-        if ((k === "c" || k === "x") && o) {
+        if (k === "a") {
+          e.preventDefault();
+          choose(p.items.map((a) => a.id));
+          tool("Select");
+          return;
+        }
+        if ((k === "c" || k === "x") && selected.length) {
           e.preventDefault();
           copyElement(k === "x");
           return;
@@ -591,7 +722,8 @@ function App() {
         }
         if (k === "g") {
           e.preventDefault();
-          showGrid(!grid);
+          if (multi) setGroup(e.shiftKey || !!grouped);
+          else showGrid(!grid);
           return;
         }
         if (["z", "y", "s", "d"].includes(k)) {
@@ -600,16 +732,17 @@ function App() {
           else if (k === "d") duplicate();
           else undo(k === "y" || e.shiftKey);
         }
-      } else if (o && ["Delete", "Backspace"].includes(e.key)) {
+      } else if (selected.length && ["Delete", "Backspace"].includes(e.key)) {
         e.preventDefault();
         remove();
-      } else if (o && k.startsWith("arrow")) {
+      } else if (selected.length && k.startsWith("arrow")) {
         e.preventDefault();
         let n = e.shiftKey ? 10 : 1;
-        patch({
-          x: o.x + n * ((k === "arrowright") - (k === "arrowleft")),
-          y: o.y + n * ((k === "arrowdown") - (k === "arrowup")),
-        });
+        moveItems(
+          selected,
+          n * ((k === "arrowright") - (k === "arrowleft")),
+          n * ((k === "arrowdown") - (k === "arrowup")),
+        );
       }
     };
     window.addEventListener("keydown", key);
@@ -636,7 +769,7 @@ function App() {
   function useTemplate(keep) {
     const size = p.pt || 595.28;
     const page = paperPage(template.page, [size, (size * p.h) / p.w]);
-    const items = page.items.map((a) => ({ ...a, id: uid() }));
+    const items = cloneItems(page.items);
     if (keep) items.push(...p.items);
     const pages = [...doc.pages];
     pages[idx] = {
@@ -851,17 +984,55 @@ function App() {
     return [(e.clientX - b.left) / z, (e.clientY - b.top) / z];
   }
   function down(e) {
+    if (e.button !== 0 || !e.isPrimary) return;
     more(-1);
-    if (mode === "Select") {
-      destination.current =
-        clipboard &&
-        sheet.current.contains(e.target) &&
-        !e.target.closest(".object")
-          ? point(e)
-          : null;
-      if (!e.target.closest(".object")) {
-        document.activeElement.blur();
+    const frame = e.target.closest(".frame");
+    const element = e.target.closest("[data-element]");
+    const i = frame ? Number(frame.dataset.page) : idx;
+    const page = doc.pages[i];
+    if (e.target.closest('[contenteditable="plaintext-only"]')) return;
+    if (edit) flushSync(() => document.activeElement.blur());
+    if (i !== idx)
+      flushSync(() => {
         clear();
+        index(i);
+        destination.current = null;
+      });
+    if (mode === "Select") {
+      if (!frame) {
+        clear();
+        return;
+      }
+      if (e.target.closest(".object") && !element) return;
+      const start = point(e);
+      const a = page.items.find((v) => v.id === element?.dataset.element);
+      destination.current = clipboard && !a ? start : null;
+      const additive = e.shiftKey || multiMode;
+      const current = i === idx ? ids : [];
+      if (a) {
+        const batch = members(page, [a.id]).map((v) => v.id);
+        const next = current.includes(a.id)
+          ? current
+          : additive
+            ? [...new Set([...current, ...batch])]
+            : batch;
+        choose(next);
+        const items = page.items.filter((v) => next.includes(v.id));
+        gesture.current = {
+          type: "drag",
+          start,
+          items,
+          r: boundsOf(items),
+          onTap:
+            additive && current.includes(a.id)
+              ? current.filter((k) => !batch.includes(k))
+              : null,
+        };
+      } else {
+        if (!additive) clear();
+        if (e.pointerType === "touch" && !multiMode) return;
+        gesture.current = { type: "box", start, base: additive ? current : [] };
+        e.currentTarget.setPointerCapture(e.pointerId);
       }
       return;
     }
@@ -878,7 +1049,46 @@ function App() {
   }
   function move(e) {
     let g = gesture.current;
-    if (!g) return;
+    if (!g || !e.isPrimary) return;
+    if (g.type) {
+      const [x, y] = point(e),
+        [sx, sy] = g.start;
+      if (!g.moved && Math.hypot(x - sx, y - sy) * z < 4) return;
+      if (!g.moved) e.currentTarget.setPointerCapture(e.pointerId);
+      g.moved = true;
+      if (g.type === "box") {
+        const r = {
+          x: Math.min(x, sx),
+          y: Math.min(y, sy),
+          w: Math.abs(x - sx),
+          h: Math.abs(y - sy),
+        };
+        highlight(r);
+        const hits = p.items.filter(
+          (a) =>
+            a.x < r.x + r.w &&
+            a.y < r.y + r.h &&
+            a.x + a.w > r.x &&
+            a.y + a.h > r.y,
+        );
+        choose(
+          members(p, [...g.base, ...hits.map((a) => a.id)]).map((a) => a.id),
+        );
+        destination.current = null;
+      } else {
+        const { dx, dy } = offsetWithin(p, g.r, x - sx, y - sy);
+        const m = measure(
+          g.r,
+          { x: g.r.x + dx, y: g.r.y + dy },
+          p,
+          e.altKey ? Infinity : z,
+        );
+        g.offset = offsetWithin(p, g.r, m.x - g.r.x, m.y - g.r.y);
+        translate(g.offset);
+        guiding(m);
+      }
+      return;
+    }
     if (mode === "Hand") {
       stage.current.scrollTo(g[2] + g[0] - e.clientX, g[3] + g[1] - e.clientY);
       return;
@@ -888,9 +1098,16 @@ function App() {
       draw(stroke(g, color, weight, false));
     }
   }
-  function up() {
+  function up(e) {
+    if (!e.isPrimary) return;
     let g = gesture.current;
     gesture.current = null;
+    highlight(null);
+    translate(null);
+    guiding(null);
+    if (g?.onTap && !g.moved && e.type !== "pointercancel") choose(g.onTap);
+    if (g?.offset && e.type !== "pointercancel")
+      moveItems(g.items, g.offset.dx, g.offset.dy);
     draw(null);
     if (g && mode === "Draw" && g.length > 1)
       update({ items: [...p.items, stroke(g, color, weight, smart)] });
@@ -914,7 +1131,7 @@ function App() {
   );
   const format = (data) =>
     isText ? patch(data) : addText("Type here", data.size || 22, data);
-  const objectTools = o && (
+  const objectTools = !!selected.length && (
     <>
       <em />
       <B icon={I.Copy} label="Copy element" onClick={() => copyElement()} />
@@ -1543,9 +1760,11 @@ function App() {
                   <>
                     {[...p.items].reverse().map((a, i) => (
                       <button
-                        className={id === a.id ? "layer current" : "layer"}
+                        className={
+                          ids.includes(a.id) ? "layer current" : "layer"
+                        }
                         key={a.id}
-                        onClick={() => select(a.id)}
+                        onClick={(e) => pick(a, e.shiftKey || multiMode)}
                       >
                         {a.text || a.name || a.kind}
                       </button>
@@ -1587,7 +1806,29 @@ function App() {
               />
             ))}
             <em />
-            {!o || isText ? (
+            <B
+              icon={I.BoxSelect}
+              label="Multi-select"
+              active={multiMode}
+              onClick={() => {
+                if (!multiMode)
+                  tell("Select elements together · Tap again to deselect");
+                toggleMulti(!multiMode);
+                tool("Select");
+              }}
+            />
+            {multi ? (
+              <>
+                <span className="count">{selected.length} selected</span>
+                <B
+                  icon={grouped ? I.Ungroup : I.Group}
+                  label={grouped ? "Ungroup" : "Group"}
+                  onClick={() => setGroup(!!grouped)}
+                >
+                  {grouped ? "Ungroup" : "Group"}
+                </B>
+              </>
+            ) : !o || isText ? (
               <>
                 <select
                   aria-label="Font"
@@ -1718,116 +1959,157 @@ function App() {
               <B
                 icon={I.ClipboardPaste}
                 label="Paste element"
-                onClick={pasteElement}
+                onClick={() => pasteElement()}
               />
             )}
           </div>
           <div
             ref={stage}
-            className={"stage " + mode}
+            className={
+              "stage " +
+              mode +
+              (multiMode ? " additive" : "") +
+              (allPages ? " continuous" : "")
+            }
+            onScroll={followScroll}
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={up}
             onPointerCancel={up}
           >
-            <div className="frame" style={{ width: p.w * z, height: p.h * z }}>
-              <div
-                ref={sheet}
-                className="sheet"
-                style={{
-                  width: p.w,
-                  height: p.h,
-                  background: p.bg,
-                  transform: "scale(" + z + ")",
-                }}
-              >
-                <Back p={p} />
-                {(guide || grid) && (
-                  <div
-                    className="guides"
-                    style={{ "--step": (p.w * 18) / (p.pt || 595.28) + "px" }}
-                  >
-                    {guide && (
-                      <>
-                        <i style={{ opacity: guide.cx ? 1 : 0.4 }} />
-                        <b style={{ opacity: guide.cy ? 1 : 0.4 }} />
-                      </>
-                    )}
-                  </div>
-                )}
-                {p.items.map((a) => (
-                  <Rnd
-                    key={a.id}
-                    className={"object " + (a.id === id ? "selected" : "")}
-                    scale={z}
-                    position={{ x: a.x, y: a.y }}
-                    size={{ width: a.w, height: a.h }}
-                    bounds="parent"
-                    minWidth={3}
-                    minHeight={1}
-                    disableDragging={edit === a.id || mode !== "Select"}
-                    enableResizing={id === a.id && !edit && mode === "Select"}
-                    onMouseDown={() => select(a.id)}
-                    onTouchStart={() => select(a.id)}
-                    onClick={() => select(a.id)}
-                    onDoubleClick={() => {
-                      if (a.kind === "text") {
-                        select(a.id);
-                        editing(a.id);
-                      } else if (a.kind === "image") panel("Images");
-                    }}
-                    onDrag={(e, d) =>
-                      guiding(measure(a, d, p, e.altKey ? Infinity : z))
-                    }
-                    onDragStop={(e, d) => {
-                      guiding(null);
-                      const { x, y } = measure(
-                        a,
-                        d,
-                        p,
-                        e.altKey ? Infinity : z,
-                      );
-                      if (Math.abs(d.x - a.x) + Math.abs(d.y - a.y) > 0.1)
-                        patch({ x, y }, a);
-                    }}
-                    onResizeStop={(e, d, el, delta, pos) =>
-                      patch(
-                        { ...pos, w: el.offsetWidth, h: el.offsetHeight },
-                        a,
-                      )
-                    }
-                    resizeHandleClasses={{
-                      topLeft: "handle",
-                      topRight: "handle",
-                      bottomLeft: "handle",
-                      bottomRight: "handle",
-                    }}
-                  >
+            {doc.pages.map((page, i) =>
+              i !== idx && !allPages ? null : (
+                <div
+                  key={i}
+                  className="frame"
+                  data-page={i}
+                  style={{ width: page.w * z, height: page.h * z }}
+                >
+                  {allPages && (
+                    <span className="pageCaption">Page {i + 1}</span>
+                  )}
+                  {i !== idx ? (
+                    <InactivePage p={page} width={page.w * z} />
+                  ) : (
                     <div
+                      ref={sheet}
+                      className="sheet"
                       style={{
-                        width: "100%",
-                        height: "100%",
-                        opacity: a.opacity,
-                        transform: "rotate(" + (a.angle || 0) + "deg)",
-                        background: edit === a.id ? a.original?.bg : undefined,
+                        width: p.w,
+                        height: p.h,
+                        background: p.bg,
+                        transform: "scale(" + z + ")",
                       }}
                     >
-                      <Art
-                        o={a}
-                        edit={edit === a.id}
-                        finish={() => editing(null)}
-                        commit={(data) => patch(data, a)}
-                      />
+                      <Back p={p} />
+                      {(guide || grid) && (
+                        <div
+                          className="guides"
+                          style={{
+                            "--step": (p.w * 18) / (p.pt || 595.28) + "px",
+                          }}
+                        >
+                          {guide && (
+                            <>
+                              <i style={{ opacity: guide.cx ? 1 : 0.4 }} />
+                              <b style={{ opacity: guide.cy ? 1 : 0.4 }} />
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {p.items.map((a) => (
+                        <Rnd
+                          key={a.id}
+                          className={
+                            "object " + (ids.includes(a.id) ? "selected" : "")
+                          }
+                          scale={z}
+                          position={{
+                            x:
+                              a.x +
+                              (delta && ids.includes(a.id) ? delta.dx : 0),
+                            y:
+                              a.y +
+                              (delta && ids.includes(a.id) ? delta.dy : 0),
+                          }}
+                          size={{ width: a.w, height: a.h }}
+                          bounds="parent"
+                          minWidth={3}
+                          minHeight={1}
+                          disableDragging
+                          enableResizing={
+                            id === a.id &&
+                            !edit &&
+                            mode === "Select" &&
+                            !multiMode
+                          }
+                          onResizeStart={() => {
+                            interaction.current = true;
+                          }}
+                          onDoubleClick={() => {
+                            if (a.group || multiMode) return;
+                            if (a.kind === "text") {
+                              select(a.id);
+                              editing(a.id);
+                            } else if (a.kind === "image") panel("Images");
+                          }}
+                          onResizeStop={(e, d, el, delta, pos) => {
+                            interaction.current = false;
+                            patch(
+                              { ...pos, w: el.offsetWidth, h: el.offsetHeight },
+                              a,
+                            );
+                          }}
+                          resizeHandleClasses={{
+                            topLeft: "handle",
+                            topRight: "handle",
+                            bottomLeft: "handle",
+                            bottomRight: "handle",
+                          }}
+                        >
+                          <div
+                            data-element={a.id}
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              opacity: a.opacity,
+                              transform: "rotate(" + (a.angle || 0) + "deg)",
+                              background:
+                                edit === a.id ? a.original?.bg : undefined,
+                            }}
+                          >
+                            <Art
+                              o={a}
+                              edit={edit === a.id}
+                              finish={() => editing(null)}
+                              commit={(data) => patch(data, a)}
+                            />
+                          </div>
+                        </Rnd>
+                      ))}
+                      {multi && (
+                        <div
+                          className="selectionBounds"
+                          style={box({
+                            ...selectionBox,
+                            x: selectionBox.x + (delta?.dx || 0),
+                            y: selectionBox.y + (delta?.dy || 0),
+                          })}
+                        />
+                      )}
+                      {marquee && (
+                        <div className="marquee" style={box(marquee)} />
+                      )}
+                      {draft && (
+                        <div style={box(draft)}>
+                          <Art o={draft} />
+                        </div>
+                      )}
                     </div>
-                  </Rnd>
-                ))}
-                {draft && (
-                  <div style={box(draft)}>
-                    <Art o={draft} />
-                  </div>
-                )}
-              </div>
-            </div>
+                  )}
+                </div>
+              ),
+            )}
           </div>
           {guide && <div className="distance">{guide.label}</div>}
           <footer>
@@ -1845,6 +2127,17 @@ function App() {
                 disabled={idx === doc.pages.length - 1}
                 onClick={() => go(idx + 1)}
               />
+              <B
+                icon={allPages ? I.File : I.Files}
+                label={allPages ? "Single page" : "Show all pages"}
+                active={allPages}
+                onClick={() => {
+                  jump.current = true;
+                  continuous(!allPages);
+                }}
+              >
+                {allPages ? "Single page" : "Show all pages"}
+              </B>
               <em />
               <B
                 icon={I.Grid3X3}
@@ -2036,7 +2329,10 @@ function App() {
                   ["Zoom at cursor", "Ctrl + scroll"],
                   ["Print PDF", "Ctrl P"],
                   ["Reset zoom", "Ctrl 0"],
-                  ["Grid", "Ctrl G"],
+                  ["Select several", "Shift + click"],
+                  ["Select page elements", "Ctrl A"],
+                  ["Group / ungroup", "Ctrl G / Ctrl Shift G"],
+                  ["Grid (no multi-selection)", "Ctrl G"],
                   ["Save project", "Ctrl S"],
                   ["Copy / cut element", "Ctrl C / X"],
                   ["Paste element", "Ctrl V"],
